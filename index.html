@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jogo do Detona Ralph</title>
+    <!-- Importa a biblioteca de áudio Tone.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    
+    <style>
+        /* Importa uma fonte pixelada para o visual 8-bit */
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        /* Cores principais do tema */
+        :root {
+            --building-color: #2c3e50;
+            --window-glass: #3498db;
+            --window-frame: #285a80;
+            --ralph-skin: #f3c49a;
+            --ralph-suit: #e74c3c;
+            --ralph-hair: #5a3825;
+            --text-color: #ecf0f1;
+            --bg-color: #1a1a1a;
+            --shadow-dark: #1e2b38;
+            --suit-shadow: #a03425;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Press Start 2P', cursive;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+            text-shadow: 2px 2px #000;
+        }
+
+        .game-title {
+            font-size: clamp(1.5rem, 5vw, 2.5rem);
+            color: var(--ralph-suit);
+            margin-bottom: 20px;
+        }
+
+        /* Painel de informações (Pontos e Vidas) */
+        .game-panel {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 600px;
+            margin-bottom: 20px;
+            font-size: clamp(0.8rem, 3vw, 1rem);
+            padding: 0 10px;
+        }
+
+        .panel-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        /* Ícones de emoji para vidas e pontos */
+        #lives-display::before {
+            content: '❤️';
+            font-family: sans-serif;
+            text-shadow: none;
+            font-size: 1.5rem;
+            margin-right: 5px;
+        }
+
+        #score-display::before {
+            content: '🎯';
+            font-family: sans-serif;
+            text-shadow: none;
+            font-size: 1.5rem;
+            margin-right: 5px;
+        }
+
+        /* O prédio que contém as janelas */
+        .building-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            background-color: var(--building-color);
+            padding: 15px;
+            border-radius: 10px;
+            border: 5px solid var(--shadow-dark);
+            box-shadow: 0 10px 0 var(--shadow-dark), inset 0 0 10px rgba(0,0,0,0.5);
+            width: 90vw;
+            max-width: 600px;
+            aspect-ratio: 1 / 1; /* Mantém a grade quadrada */
+        }
+
+        /* Célula individual do jogo (janela) */
+        .game-cell {
+            background-color: var(--window-frame);
+            border-radius: 8px;
+            border: 4px solid #000;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.4);
+            overflow: hidden;
+            position: relative;
+            cursor: pointer;
+            /* Efeito de vidro da janela */
+            background-image: linear-gradient(45deg, var(--window-glass) 25%, transparent 25%),
+                              linear-gradient(-45deg, var(--window-glass) 25%, transparent 25%),
+                              linear-gradient(45deg, transparent 75%, var(--window-glass) 75%),
+                              linear-gradient(-45deg, transparent 75%, var(--window-glass) 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+            transition: transform 0.1s ease;
+        }
+
+        .game-cell:active {
+            transform: scale(0.95);
+        }
+
+        /* Contêiner para o personagem Ralph */
+        .character-container {
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: 70%;
+            height: 90%;
+            transform: translateX(-50%) translateY(100%);
+            transition: transform 0.15s ease-out;
+            pointer-events: none; /* Permite que o clique vá para a 'game-cell' */
+        }
+
+        /* O personagem Ralph (desenhado com CSS) */
+        .character-ralph {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+        
+        /* Macacão do Ralph */
+        .character-ralph::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 70%;
+            background-color: var(--ralph-suit);
+            border-radius: 5px 5px 0 0;
+            border: 3px solid #000;
+        }
+
+        /* Cabeça do Ralph */
+        .character-ralph::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 60%;
+            height: 50%;
+            background-color: var(--ralph-skin);
+            border: 3px solid #000;
+            border-radius: 50% 50% 10px 10px;
+            z-index: 1;
+            /* Cabelo (sobrepondo a cabeça) */
+            background-image: linear-gradient(var(--ralph-hair) 40%, var(--ralph-skin) 40%);
+        }
+
+        /* Quando a célula está ativa, o personagem sobe */
+        .game-cell.active .character-container {
+            transform: translateX(-50%) translateY(5%);
+        }
+        
+        /* Animação de acerto */
+        .game-cell.hit {
+            animation: hit-animation 0.2s ease;
+        }
+
+        @keyframes hit-animation {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1) rotate(5deg); }
+            100% { transform: scale(1); }
+        }
+
+        /* Tela de overlay (início/fim) */
+        .overlay-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .overlay-screen h2 {
+            font-size: 2rem;
+            margin-bottom: 10px;
+        }
+
+        .overlay-screen p {
+            font-size: 1.2rem;
+            margin-bottom: 30px;
+        }
+
+        /* Botão de ação (Iniciar/Reiniciar) */
+        .action-button {
+            font-family: 'Press Start 2P', cursive;
+            background-color: var(--ralph-suit);
+            color: var(--text-color);
+            padding: 15px 30px;
+            border: 3px solid #000;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            text-shadow: 2px 2px #000;
+            box-shadow: 0 5px 0 var(--suit-shadow);
+            transition: all 0.1s ease;
+        }
+
+        .action-button:active {
+            box-shadow: 0 2px 0 var(--suit-shadow);
+            transform: translateY(3px);
+        }
+
+        /* Classe utilitária para esconder elementos */
+        .hidden {
+            display: none;
+        }
+
+    </style>
+</head>
+<body>
+
+    <h1 class="game-title">Detona Ralph!</h1>
+
+    <!-- PAINEL DE INFORMAÇÕES -->
+    <div class="game-panel">
+        <div class="panel-item" id="lives-display">
+            Vidas: <span id="lives-value">3</span>
+        </div>
+        <div class="panel-item" id="score-display">
+            Pontos: <span id="score-value">0</span>
+        </div>
+    </div>
+
+    <!-- GRADE DO PRÉDIO -->
+    <div class="building-grid">
+        <!-- 9 Células de Jogo (Janelas) -->
+        <div class="game-cell">
+            <div class="character-container"><div class="character-ralph"></div></div>
+        </div>
+        <div class="game-cell">
+            <div class="character-container"><div class="character-ralph"></div></div>
+        </div>
+        <div class="game-cell">
+            <div class="character-container"><div class="character-ralph"></div></div>
+        </div>
+        <div class="game-cell">
+            <div class="character-container"><div class="character-ralph"></div></div>
+        </div>
+        <div class="game-cell">
+            <div class="character-container"><div class="character-ralph"></div></div>
+        </div>
+        <div class="game-cell">
+            <div class="character-container"><div class="character-ralph"></div></div>
+        </div>
+        <div class="game-cell">
+            <div class="character-container"><div class="character-ralph"></div></div>
+        </div>
+        <div class="game-cell">
+            <div class="character-container"><div class="character-ralph"></div></div>
+        </div>
+        <div class="game-cell">
+            <div class="character-container"><div class="character-ralph"></div></div>
+        </div>
+    </div>
+
+    <!-- TELA DE OVERLAY (MODAL) -->
+    <div class="overlay-screen" id="game-overlay">
+        <h2 id="overlay-title">Bem-vindo!</h2>
+        <p id="overlay-text">Acerte o Ralph o mais rápido que puder!</p>
+        <button class="action-button" id="start-button">Iniciar Jogo</button>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+
+            // --- Seletores do DOM ---
+            const gameCells = document.querySelectorAll('.game-cell');
+            const scoreDisplay = document.getElementById('score-value');
+            const livesDisplay = document.getElementById('lives-value');
+            const overlay = document.getElementById('game-overlay');
+            const overlayTitle = document.getElementById('overlay-title');
+            const overlayText = document.getElementById('overlay-text');
+            const startButton = document.getElementById('start-button');
+
+            // --- Sintetizadores de Áudio (Tone.js) ---
+            let audioSynths = {
+                hit: null,
+                miss: null,
+                music: null
+            };
+            let musicLoop;
+            
+            // Prepara os sons do jogo
+            function setupAudio() {
+                // Som de acerto (onda quadrada)
+                audioSynths.hit = new Tone.Synth({
+                    oscillator: { type: 'square' },
+                    envelope: { attack: 0.005, decay: 0.1, sustain: 0, release: 0.1 }
+                }).toDestination();
+
+                // Som de erro (ruído branco)
+                audioSynths.miss = new Tone.NoiseSynth({
+                    noise: { type: 'white' },
+                    envelope: { attack: 0.005, decay: 0.05, sustain: 0, release: 0.1 }
+                }).toDestination();
+
+                // Som da música de fundo (onda de pulso)
+                audioSynths.music = new Tone.Synth({
+                    oscillator: { type: 'pulse', width: 0.3 },
+                    envelope: { attack: 0.01, decay: 0.1, sustain: 0.1, release: 0.2 }
+                }).toDestination();
+                
+                // Sequência de notas alterada
+                const musicNotes = ["C3", "G2", "C3", null, "E3", "G3", null, null];
+                musicLoop = new Tone.Sequence((time, note) => {
+                    if (note) {
+                        audioSynths.music.triggerAttackRelease(note, '8n', time);
+                    }
+                }, musicNotes, '4n');
+
+                Tone.Transport.bpm.value = 90; // Ritmo ligeiramente mais lento
+                musicLoop.start(0);
+            }
+
+            // --- Estado do Jogo ---
+            const gameState = {
+                score: 0,
+                lives: 3,
+                baseSpeed: 1500, // ms
+                minSpeed: 400, // ms
+                speedReduction: 50, // ms
+                isGameActive: false,
+                activeCell: null,
+                gameLoopTimeout: null,
+                lastCellIndex: -1
+            };
+
+            // --- Funções Principais do Jogo ---
+
+            /**
+             * Inicia um novo jogo ou reinicia um jogo existente
+             */
+            async function startGame() {
+                // Interação do usuário é necessária para iniciar o áudio
+                if (Tone.context.state !== 'running') {
+                    await Tone.start();
+                }
+                
+                // Se os sintetizadores não existirem, crie-os
+                if (!audioSynths.hit) {
+                    setupAudio();
+                }
+                Tone.Transport.start(); // Inicia o loop de música
+
+                // Reseta o estado do jogo
+                gameState.score = 0;
+                gameState.lives = 3;
+                gameState.baseSpeed = 1500;
+                gameState.isGameActive = true;
+                
+                updateGameUI();
+                overlay.classList.add('hidden');
+                
+                // Inicia o loop principal do jogo
+                runGameLoop();
+            }
+
+            /**
+             * O loop principal que controla o aparecimento do personagem
+             */
+            function runGameLoop() {
+                if (!gameState.isGameActive) return;
+
+                // Limpa a célula ativa anterior
+                if (gameState.activeCell) {
+                    gameState.activeCell.classList.remove('active');
+                }
+
+                // Obtém uma nova célula aleatória
+                gameState.activeCell = getRandomCell();
+                gameState.activeCell.classList.add('active'); // Mostra o personagem
+
+                // Calcula a velocidade (aumenta com a pontuação)
+                const visibleTime = Math.max(
+                    gameState.minSpeed, 
+                    gameState.baseSpeed - (gameState.score * gameState.speedReduction)
+                );
+
+                // Define um temporizador. Se acabar, o jogador perde uma vida.
+                gameState.gameLoopTimeout = setTimeout(() => {
+                    if (gameState.isGameActive && gameState.activeCell) {
+                        // O jogador não clicou a tempo
+                        handleMiss();
+                        
+                        if (gameState.lives > 0) {
+                            runGameLoop(); // Continua o loop
+                        } else {
+                            endGame(); // Fim de jogo
+                        }
+                    }
+                }, visibleTime);
+            }
+
+            /**
+             * Lida com o clique do jogador em uma célula
+             */
+            function onCellClick(e) {
+                if (!gameState.isGameActive) return;
+
+                const clickedCell = e.currentTarget;
+
+                // Verifica se o jogador acertou a célula correta
+                if (clickedCell === gameState.activeCell) {
+                    // ACERTOU!
+                    handleHit(clickedCell);
+                    
+                    // Próxima rodada após uma pequena pausa
+                    setTimeout(runGameLoop, 200);
+                } else {
+                    // ERROU! (Clicou na célula errada)
+                    handleMiss();
+                    if (gameState.lives <= 0) {
+                        endGame();
+                    }
+                }
+            }
+            
+            /**
+             * Ações quando o jogador acerta
+             */
+            function handleHit(cell) {
+                gameState.score++;
+                audioSynths.hit.triggerAttackRelease('C5', '8n'); // Som de acerto
+                
+                // Limpa o temporizador para não perder vida
+                clearTimeout(gameState.gameLoopTimeout); 
+                
+                // Animação de "hit"
+                cell.classList.add('hit');
+                setTimeout(() => cell.classList.remove('hit'), 200);
+
+                cell.classList.remove('active');
+                gameState.activeCell = null;
+                
+                updateGameUI();
+            }
+
+            /**
+             * Ações quando o jogador erra ou o tempo acaba
+             */
+            function handleMiss() {
+                gameState.lives--;
+                audioSynths.miss.triggerAttackRelease('8n'); // Som de erro
+                updateGameUI();
+                
+                if (gameState.activeCell) {
+                    gameState.activeCell.classList.remove('active');
+                    gameState.activeCell = null;
+                }
+            }
+
+            /**
+             * Finaliza o jogo e mostra a tela de overlay
+             */
+            function endGame() {
+                gameState.isGameActive = false;
+                clearTimeout(gameState.gameLoopTimeout);
+                
+                // Para a música
+                Tone.Transport.stop();
+                musicLoop.stop();
+                
+                if (gameState.activeCell) {
+                    gameState.activeCell.classList.remove('active');
+                    gameState.activeCell = null;
+                }
+
+                // Atualiza e mostra o modal
+                overlayTitle.textContent = 'Fim de Jogo!';
+                overlayText.textContent = `Sua pontuação final: ${gameState.score}`;
+                startButton.textContent = 'Jogar Novamente';
+                overlay.classList.remove('hidden');
+            }
+
+            /**
+             * Atualiza a pontuação e as vidas na interface
+             */
+            function updateGameUI() {
+                scoreDisplay.textContent = gameState.score;
+                livesDisplay.textContent = gameState.lives;
+            }
+
+            /**
+             * Retorna uma célula aleatória, garantindo que não seja a mesma da última vez
+             */
+            function getRandomCell() {
+                let newIndex;
+                do {
+                    newIndex = Math.floor(Math.random() * gameCells.length);
+                } while (newIndex === gameState.lastCellIndex); // Evita repetição imediata
+
+                gameState.lastCellIndex = newIndex;
+                return gameCells[newIndex];
+            }
+
+            // --- Configuração dos Eventos ---
+            startButton.addEventListener('click', startGame);
+            
+            gameCells.forEach(cell => {
+                cell.addEventListener('click', onCellClick);
+            });
+        });
+    </script>
+</body>
+</html>
